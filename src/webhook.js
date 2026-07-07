@@ -29,6 +29,21 @@ async function verifyToken(token, env = 'production') {
   });
 }
 
+async function tryAutoFetchReceipt(orderId, yandexClient) {
+  if (!yandexClient || !yandexClient.apiKey) return null;
+  try {
+    const orderData = await yandexClient.getOrder(orderId);
+    const receipt = yandexClient.orderToReceipt(orderData);
+    if (receipt && receipt.products.length > 0) {
+      console.log(`[webhook] Auto-fetched receipt data for order ${orderId}`);
+      return receipt;
+    }
+  } catch (err) {
+    console.log(`[webhook] Failed to auto-fetch order ${orderId}: ${err.message}`);
+  }
+  return null;
+}
+
 function createWebhookHandler(lifepayClient, store, config) {
   return async (req, res) => {
     try {
@@ -47,8 +62,16 @@ function createWebhookHandler(lifepayClient, store, config) {
       console.log(`[webhook] event=${event}, orderId=${order?.orderId}, status=${order?.paymentStatus}`);
 
       if (event === 'ORDER_STATUS_UPDATED' && order?.paymentStatus === 'CAPTURED') {
-        const receipt = store.getReceipt(order.orderId);
-        if (receipt) {
+        let receipt = store.getReceipt(order.orderId);
+
+        if (!receipt) {
+          const auto = await tryAutoFetchReceipt(order.orderId, config.yandexClient);
+          if (auto) {
+            receipt = store.addReceipt(order.orderId, auto);
+          }
+        }
+
+        if (receipt && receipt.products?.length > 0) {
           try {
             const uuid = await lifepayClient.sendReceipt(receipt);
             store.setSent(order.orderId, uuid);
@@ -69,8 +92,14 @@ function createWebhookHandler(lifepayClient, store, config) {
       }
 
       if (event === 'ORDER_STATUS_UPDATED' && order?.paymentStatus === 'REFUNDED') {
-        const receipt = store.getReceipt(order.orderId);
-        if (receipt) {
+        let receipt = store.getReceipt(order.orderId);
+        if (!receipt) {
+          const auto = await tryAutoFetchReceipt(order.orderId, config.yandexClient);
+          if (auto) {
+            receipt = store.addReceipt(order.orderId, auto);
+          }
+        }
+        if (receipt && receipt.products?.length > 0) {
           try {
             const uuid = await lifepayClient.sendReceipt({ ...receipt, type: 'refund' });
             store.setSent(order.orderId, uuid);

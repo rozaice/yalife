@@ -4,6 +4,7 @@ const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 
 const LifePayClient = require('./src/lifepay');
+const YandexPayClient = require('./src/yandex');
 const { createWebhookHandler } = require('./src/webhook');
 const store = require('./src/store');
 
@@ -15,9 +16,12 @@ const lifepay = new LifePayClient(
   process.env.LIFEPAY_LOGIN
 );
 
+const yandexClient = new YandexPayClient(process.env.YANDEX_API_KEY, process.env.YANDEX_ENV);
+
 const config = {
   yandexEnv: process.env.YANDEX_ENV || 'production',
   yandexMerchantId: process.env.YANDEX_MERCHANT_ID || null,
+  yandexClient,
 };
 
 app.use(express.text({ type: 'application/octet-stream', limit: '100kb' }));
@@ -96,6 +100,7 @@ app.get('/health', (req, res) => {
     status: 'ok',
     yandexEnv: config.yandexEnv,
     lifepayConfigured: !!(process.env.LIFEPAY_API_KEY && process.env.LIFEPAY_LOGIN),
+    yandexApiConfigured: !!process.env.YANDEX_API_KEY,
   });
 });
 
