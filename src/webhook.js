@@ -31,18 +31,20 @@ async function verifyToken(token, env = 'production') {
 }
 
 async function tryAutoFetchReceipt(orderId, yandexClient) {
-  if (!yandexClient || !yandexClient.apiKey) return null;
+  if (!yandexClient || !yandexClient.apiKey) return { receipt: null, error: 'YANDEX_API_KEY not set' };
   try {
     const orderData = await yandexClient.getOrder(orderId);
     const receipt = yandexClient.orderToReceipt(orderData);
     if (receipt && receipt.products.length > 0) {
       console.log(`[webhook] Auto-fetched receipt data for order ${orderId}`);
-      return receipt;
+      return { receipt, error: null };
     }
+    return { receipt: null, error: 'Empty cart in Yandex order' };
   } catch (err) {
-    console.log(`[webhook] Failed to auto-fetch order ${orderId}: ${err.message}`);
+    const msg = `Yandex API error: ${err.message}`;
+    console.log(`[webhook] ${msg} (orderId=${orderId})`);
+    return { receipt: null, error: msg };
   }
-  return null;
 }
 
 async function forwardToKontur(token, forwardUrl) {
@@ -80,12 +82,14 @@ function createWebhookHandler(lifepayClient, store, config) {
 
       if (isCaptured) {
         let receipt = store.getReceipt(order.orderId);
+        let fetchError = null;
 
         if (!receipt) {
-          const auto = await tryAutoFetchReceipt(order.orderId, config.yandexClient);
-          if (auto) {
-            receipt = store.addReceipt(order.orderId, auto);
+          const result = await tryAutoFetchReceipt(order.orderId, config.yandexClient);
+          if (result.receipt) {
+            receipt = store.addReceipt(order.orderId, result.receipt);
           }
+          fetchError = result.error;
         }
 
         if (receipt && receipt.products?.length > 0) {
@@ -94,16 +98,18 @@ function createWebhookHandler(lifepayClient, store, config) {
             store.setSent(order.orderId, uuid);
             console.log(`[webhook] Receipt sent for ${order.orderId}, uuid=${uuid}`);
           } catch (err) {
-            store.setError(order.orderId, err.message);
+            store.setError(order.orderId, `LifePay: ${err.message}`);
             console.error(`[webhook] Failed to send receipt for ${order.orderId}:`, err.message);
           }
         } else {
-          console.log(`[webhook] No receipt data for order ${order.orderId}, storing notification`);
+          const errorNote = fetchError ? ` (${fetchError})` : '';
+          console.log(`[webhook] No receipt data for order ${order.orderId}${errorNote}`);
           store.addReceipt(order.orderId, {
             products: [],
             type: 'payment',
             status: 'awaiting_data',
             yandexEvent: payload,
+            fetchError,
           });
         }
       }
@@ -111,9 +117,9 @@ function createWebhookHandler(lifepayClient, store, config) {
       if (isRefunded) {
         let receipt = store.getReceipt(order.orderId);
         if (!receipt) {
-          const auto = await tryAutoFetchReceipt(order.orderId, config.yandexClient);
-          if (auto) {
-            receipt = store.addReceipt(order.orderId, auto);
+          const result = await tryAutoFetchReceipt(order.orderId, config.yandexClient);
+          if (result.receipt) {
+            receipt = store.addReceipt(order.orderId, result.receipt);
           }
         }
         if (receipt && receipt.products?.length > 0) {
