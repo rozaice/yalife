@@ -39,7 +39,7 @@ npm start
 В личном кабинете Яндекс Пэй → Настройки → **Callback URL** укажите:
 
 ```
-https://ваш-сервер/webhook/yandex
+https://ваш-сервер/v1/webhook
 ```
 
 ### 3. Создание чека
@@ -77,7 +77,7 @@ Content-Type: application/json
 
 | Метод | Путь | Описание |
 |-------|------|----------|
-| POST | `/webhook/yandex` | Прием вебхуков от Yandex Pay |
+| POST | `/v1/webhook` | Прием вебхуков от Yandex Pay |
 | POST | `/receipts` | Создать/зарегистрировать чек |
 | POST | `/receipts/:orderId/send` | Отправить чек в LifePay вручную |
 | GET | `/receipts` | Список всех чеков |

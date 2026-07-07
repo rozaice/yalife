@@ -23,7 +23,7 @@ const config = {
 app.use(express.text({ type: 'application/octet-stream', limit: '100kb' }));
 app.use(express.json({ limit: '1mb' }));
 
-app.post('/webhook/yandex', createWebhookHandler(lifepay, store, config));
+app.post('/v1/webhook', createWebhookHandler(lifepay, store, config));
 
 app.post('/receipts', (req, res) => {
   try {
