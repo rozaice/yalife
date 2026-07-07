@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const jwksClient = require('jwks-rsa');
+const axios = require('axios');
 
 const YANDEX_JWKS = {
   sandbox: 'https://sandbox.pay.yandex.ru/api/jwks',
@@ -44,6 +45,19 @@ async function tryAutoFetchReceipt(orderId, yandexClient) {
   return null;
 }
 
+async function forwardToKontur(token, forwardUrl) {
+  if (!forwardUrl) return;
+  try {
+    await axios.post(forwardUrl, token, {
+      headers: { 'Content-Type': 'application/octet-stream' },
+      timeout: 10000,
+    });
+    console.log(`[webhook] Forwarded to Контур.Отель`);
+  } catch (err) {
+    console.error(`[webhook] Failed to forward to Контур.Отель: ${err.message}`);
+  }
+}
+
 function createWebhookHandler(lifepayClient, store, config) {
   return async (req, res) => {
     try {
@@ -61,7 +75,10 @@ function createWebhookHandler(lifepayClient, store, config) {
 
       console.log(`[webhook] event=${event}, orderId=${order?.orderId}, status=${order?.paymentStatus}`);
 
-      if (event === 'ORDER_STATUS_UPDATED' && order?.paymentStatus === 'CAPTURED') {
+      const isCaptured = event === 'ORDER_STATUS_UPDATED' && order?.paymentStatus === 'CAPTURED';
+      const isRefunded = event === 'ORDER_STATUS_UPDATED' && order?.paymentStatus === 'REFUNDED';
+
+      if (isCaptured) {
         let receipt = store.getReceipt(order.orderId);
 
         if (!receipt) {
@@ -91,7 +108,7 @@ function createWebhookHandler(lifepayClient, store, config) {
         }
       }
 
-      if (event === 'ORDER_STATUS_UPDATED' && order?.paymentStatus === 'REFUNDED') {
+      if (isRefunded) {
         let receipt = store.getReceipt(order.orderId);
         if (!receipt) {
           const auto = await tryAutoFetchReceipt(order.orderId, config.yandexClient);
@@ -107,6 +124,10 @@ function createWebhookHandler(lifepayClient, store, config) {
             store.setError(order.orderId, err.message);
           }
         }
+      }
+
+      if (isCaptured || isRefunded) {
+        forwardToKontur(token, config.konturForwardUrl);
       }
 
       return res.status(200).json({ status: 'success' });

@@ -22,6 +22,7 @@ const config = {
   yandexEnv: process.env.YANDEX_ENV || 'production',
   yandexMerchantId: process.env.YANDEX_MERCHANT_ID || null,
   yandexClient,
+  konturForwardUrl: process.env.CONTOUR_FORWARD_URL || null,
 };
 
 app.use(express.text({ type: 'application/octet-stream', limit: '100kb' }));
