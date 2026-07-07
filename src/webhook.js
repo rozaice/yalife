@@ -1,0 +1,91 @@
+const jwt = require('jsonwebtoken');
+const jwksClient = require('jwks-rsa');
+
+const YANDEX_JWKS = {
+  sandbox: 'https://sandbox.pay.yandex.ru/api/jwks',
+  production: 'https://pay.yandex.ru/api/jwks',
+};
+
+function createJwksClient(env = 'production') {
+  return jwksClient({ jwksUri: YANDEX_JWKS[env] || YANDEX_JWKS.production });
+}
+
+function getKey(env) {
+  const client = createJwksClient(env);
+  return (header, callback) => {
+    client.getSigningKey(header.kid, (err, key) => {
+      if (err) return callback(err);
+      callback(null, key.getPublicKey());
+    });
+  };
+}
+
+async function verifyToken(token, env = 'production') {
+  return new Promise((resolve, reject) => {
+    jwt.verify(token, getKey(env), { algorithms: ['ES256'] }, (err, decoded) => {
+      if (err) return reject(err);
+      resolve(decoded);
+    });
+  });
+}
+
+function createWebhookHandler(lifepayClient, store, config) {
+  return async (req, res) => {
+    try {
+      const token = req.body?.toString() || req.body;
+      if (!token || typeof token !== 'string') {
+        return res.status(400).json({ status: 'fail', reasonCode: 'OTHER', reason: 'Missing JWT token' });
+      }
+
+      const payload = await verifyToken(token, config.yandexEnv || 'production');
+      const { event, order, merchantId } = payload;
+
+      if (config.yandexMerchantId && merchantId !== config.yandexMerchantId) {
+        return res.status(400).json({ status: 'fail', reasonCode: 'OTHER', reason: 'Invalid merchantId' });
+      }
+
+      console.log(`[webhook] event=${event}, orderId=${order?.orderId}, status=${order?.paymentStatus}`);
+
+      if (event === 'ORDER_STATUS_UPDATED' && order?.paymentStatus === 'CAPTURED') {
+        const receipt = store.getReceipt(order.orderId);
+        if (receipt) {
+          try {
+            const uuid = await lifepayClient.sendReceipt(receipt);
+            store.setSent(order.orderId, uuid);
+            console.log(`[webhook] Receipt sent for ${order.orderId}, uuid=${uuid}`);
+          } catch (err) {
+            store.setError(order.orderId, err.message);
+            console.error(`[webhook] Failed to send receipt for ${order.orderId}:`, err.message);
+          }
+        } else {
+          console.log(`[webhook] No receipt data for order ${order.orderId}, storing notification`);
+          store.addReceipt(order.orderId, {
+            products: [],
+            type: 'payment',
+            status: 'awaiting_data',
+            yandexEvent: payload,
+          });
+        }
+      }
+
+      if (event === 'ORDER_STATUS_UPDATED' && order?.paymentStatus === 'REFUNDED') {
+        const receipt = store.getReceipt(order.orderId);
+        if (receipt) {
+          try {
+            const uuid = await lifepayClient.sendReceipt({ ...receipt, type: 'refund' });
+            store.setSent(order.orderId, uuid);
+          } catch (err) {
+            store.setError(order.orderId, err.message);
+          }
+        }
+      }
+
+      return res.status(200).json({ status: 'success' });
+    } catch (err) {
+      console.error('[webhook] Error:', err.message);
+      return res.status(400).json({ status: 'fail', reasonCode: 'OTHER', reason: err.message });
+    }
+  };
+}
+
+module.exports = { createWebhookHandler, verifyToken };
