@@ -93,13 +93,17 @@ function createWebhookHandler(lifepayClient, store, config) {
         }
 
         if (receipt && receipt.products?.length > 0) {
-          try {
-            const uuid = await lifepayClient.sendReceipt(receipt);
-            store.setSent(order.orderId, uuid);
-            console.log(`[webhook] Receipt sent for ${order.orderId}, uuid=${uuid}`);
-          } catch (err) {
-            store.setError(order.orderId, `LifePay: ${err.message}`);
-            console.error(`[webhook] Failed to send receipt for ${order.orderId}:`, err.message);
+          if (receipt.status === 'sent') {
+            console.log(`[webhook] Receipt already sent for ${order.orderId}, skipping`);
+          } else {
+            try {
+              const uuid = await lifepayClient.sendReceipt(receipt);
+              store.setSent(order.orderId, uuid);
+              console.log(`[webhook] Receipt sent for ${order.orderId}, uuid=${uuid}`);
+            } catch (err) {
+              store.setError(order.orderId, `LifePay: ${err.message}`);
+              console.error(`[webhook] Failed to send receipt for ${order.orderId}:`, err.message);
+            }
           }
         } else {
           const errorNote = fetchError ? ` (${fetchError})` : '';
@@ -123,11 +127,15 @@ function createWebhookHandler(lifepayClient, store, config) {
           }
         }
         if (receipt && receipt.products?.length > 0) {
-          try {
-            const uuid = await lifepayClient.sendReceipt({ ...receipt, type: 'refund' });
-            store.setSent(order.orderId, uuid);
-          } catch (err) {
-            store.setError(order.orderId, err.message);
+          if (receipt.status === 'sent') {
+            console.log(`[webhook] Refund already sent for ${order.orderId}, skipping`);
+          } else {
+            try {
+              const uuid = await lifepayClient.sendReceipt({ ...receipt, type: 'refund' });
+              store.setSent(order.orderId, uuid);
+            } catch (err) {
+              store.setError(order.orderId, err.message);
+            }
           }
         }
       }
