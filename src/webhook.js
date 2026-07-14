@@ -47,11 +47,11 @@ async function tryAutoFetchReceipt(orderId, yandexClient) {
   }
 }
 
-async function forwardToKontur(token, forwardUrl) {
+async function forwardToKontur(token, payload, forwardUrl) {
   if (!forwardUrl) return;
   try {
-    await axios.post(forwardUrl, token, {
-      headers: { 'Content-Type': 'application/octet-stream' },
+    await axios.post(forwardUrl, { token, payload }, {
+      headers: { 'Content-Type': 'application/json' },
       timeout: 10000,
     });
     console.log(`[webhook] Forwarded to Контур.Отель`);
@@ -141,7 +141,7 @@ function createWebhookHandler(lifepayClient, store, config) {
       }
 
       if (isCaptured || isRefunded) {
-        forwardToKontur(token, config.konturForwardUrl);
+        forwardToKontur(token, payload, config.konturForwardUrl);
       }
 
       return res.status(200).json({ status: 'success' });
