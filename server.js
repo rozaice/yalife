@@ -102,6 +102,7 @@ app.get('/health', (req, res) => {
     yandexEnv: config.yandexEnv,
     lifepayConfigured: !!(process.env.LIFEPAY_API_KEY && process.env.LIFEPAY_LOGIN),
     yandexApiConfigured: !!process.env.YANDEX_API_KEY,
+    konturForwardConfigured: !!process.env.CONTOUR_FORWARD_URL,
   });
 });
 
