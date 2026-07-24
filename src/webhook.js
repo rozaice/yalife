@@ -85,6 +85,16 @@ function createWebhookHandler(lifepayClient, store, config) {
         let fetchError = null;
 
         if (!receipt) {
+          receipt = store.addReceipt(order.orderId, {
+            products: [],
+            type: 'payment',
+            status: 'pending',
+          });
+        }
+
+        if (receipt.status === 'sent') {
+          console.log(`[webhook] Already sent for ${order.orderId}, skipping`);
+        } else if (receipt.products?.length === 0) {
           const result = await tryAutoFetchReceipt(order.orderId, config.yandexClient);
           if (result.receipt) {
             receipt = store.addReceipt(order.orderId, result.receipt);
@@ -92,20 +102,16 @@ function createWebhookHandler(lifepayClient, store, config) {
           fetchError = result.error;
         }
 
-        if (receipt && receipt.products?.length > 0) {
-          if (receipt.status === 'sent') {
-            console.log(`[webhook] Receipt already sent for ${order.orderId}, skipping`);
-          } else {
-            try {
-              const uuid = await lifepayClient.sendReceipt(receipt);
-              store.setSent(order.orderId, uuid);
-              console.log(`[webhook] Receipt sent for ${order.orderId}, uuid=${uuid}`);
-            } catch (err) {
-              store.setError(order.orderId, `LifePay: ${err.message}`);
-              console.error(`[webhook] Failed to send receipt for ${order.orderId}:`, err.message);
-            }
+        if (receipt.status !== 'sent' && receipt.products?.length > 0) {
+          try {
+            const uuid = await lifepayClient.sendReceipt(receipt);
+            store.setSent(order.orderId, uuid);
+            console.log(`[webhook] Receipt sent for ${order.orderId}, uuid=${uuid}`);
+          } catch (err) {
+            store.setError(order.orderId, `LifePay: ${err.message}`);
+            console.error(`[webhook] Failed to send receipt for ${order.orderId}:`, err.message);
           }
-        } else {
+        } else if (receipt.products?.length === 0) {
           const errorNote = fetchError ? ` (${fetchError})` : '';
           console.log(`[webhook] No receipt data for order ${order.orderId}${errorNote}`);
           store.addReceipt(order.orderId, {

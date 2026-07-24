@@ -33,7 +33,11 @@ class YandexPayClient {
 
   orderToReceipt(orderData) {
     const order = orderData.data?.order;
-    if (!order || !order.cart?.items?.length) return null;
+    if (!order) return null;
+
+    console.log(`[yandex] Order fields: fiscalContact=${order.fiscalContact}, paymentMethod=${JSON.stringify(order.paymentMethod)}, paymentStatus=${order.paymentStatus}`);
+
+    if (!order.cart?.items?.length) return null;
 
     const items = order.cart.items.map((item) => ({
       name: item.title || 'Товар',

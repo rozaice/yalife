@@ -22,6 +22,10 @@ const store = load();
 
 module.exports = {
   addReceipt(orderId, data) {
+    const existing = store[orderId];
+    if (existing && existing.status === 'sent') {
+      return existing;
+    }
     store[orderId] = { ...data, orderId, createdAt: new Date().toISOString(), sentAt: null, status: 'pending', error: null };
     save(store);
     return store[orderId];
